@@ -1,6 +1,7 @@
 import unittest
 import requests
 import keyring
+from unittest.mock import patch, Mock
 
 class TestLimovaAPI(unittest.TestCase):
     
@@ -43,6 +44,37 @@ class TestLimovaAPI(unittest.TestCase):
         self.assertEqual(data["error"], "Payment Required", "Le message d'erreur n'est pas celui attendu.")
         
         print("\n[OK] Le serveur a correctement rejeté la requête pour solde insuffisant (Code 402).")
+    
+    # Le décorateur @patch dit à Python : "Détourne la fonction requests.get et remplace-la par mock_get"
+    @patch('requests.get')
+    def test_03_mock_conversation_200_ok(self, mock_get):
+        """Test n°3 : Simuler une réponse 200 OK du serveur Limova (Mock)."""
+        
+        # --- 1. CONFIGURATION DU CASCADEUR ---
+        # On crée une fausse réponse HTTP
+        false_response = Mock()
+        false_response.status_code = 200
+        # On invente le JSON que Limova est censé nous renvoyer
+        false_response.json.return_value = {
+            "conversations": [
+                {"id": "conv_999", "title": "Discussion Secrète Noxia", "status": "active"}
+            ]
+        }
+        # On dit au cascadeur de donner cette fausse réponse quand on l'appelle
+        mock_get.return_value = false_response
+
+        # --- 2. EXÉCUTION DU CODE ---
+        # On fait notre appel normal. Sans le savoir, Python parle à notre cascadeur !
+        url = f"{self.base_url}/conversation?page=1&limit=20"
+        response = requests.get(url, headers=self.headers)
+        data = response.json()
+        
+        # --- 3. LES VÉRIFICATIONS (ASSERTIONS) ---
+        self.assertEqual(response.status_code, 200, "Le cascadeur n'a pas renvoyé 200.")
+        self.assertEqual(len(data["conversations"]), 1)
+        self.assertEqual(data["conversations"][0]["title"], "Discussion Secrète Noxia")
+        
+        print("\n[OK] Le serveur simulé a répondu 200 OK avec nos fausses données !")
 
 if __name__ == '__main__':
     # Le paramètre verbosity=2 permet d'avoir un log détaillé dans le terminal
