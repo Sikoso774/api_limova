@@ -1,5 +1,4 @@
 import sys
-from config.settings import settings
 from ui.app import App
 
 if __name__ == "__main__":

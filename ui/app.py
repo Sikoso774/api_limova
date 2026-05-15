@@ -5,6 +5,7 @@ l'interaction avec l'IA de Limova tout en gardant l'ADN visuel de Noxia.
 """
 
 import os
+import keyring
 import customtkinter as ctk
 from PIL import Image
 from config.settings import COLORS, FONTS, ASSETS_DIR, LOGO_FILENAME, LOGO_WIDTH
@@ -12,17 +13,23 @@ from ui.setup_frame import SetupFrame
 from ui.limova.chat_frame import ChatFrame # Notre nouveau composant
 
 class App(ctk.CTk):
-    """Fenêtre principale de l'Assistant Noxia."""
-
     def __init__(self) -> None:
         super().__init__()
         self.title("NOXIA ASSISTANT")
         self.geometry("1100x700")
         self.configure(fg_color=COLORS["bg"])
 
-        # Au démarrage, on affiche la configuration de la clé
-        self.current_frame = SetupFrame(self, on_success=self._show_main_dashboard)
-        self.current_frame.pack(fill="both", expand=True)
+        # --- NOUVELLE LOGIQUE DE VÉRIFICATION ---
+        # On vérifie si la clé existe déjà dans le casier de test
+        existing_key = keyring.get_password("LimovaAPI_Test", "noxia_user")
+
+        if existing_key:
+            # Si elle existe, on lance directement l'interface principale
+            self._setup_main_ui()
+        else:
+            # Sinon, on affiche l'écran de configuration
+            self.current_frame = SetupFrame(self, on_success=self._show_main_dashboard)
+            self.current_frame.pack(fill="both", expand=True)
 
     def _show_main_dashboard(self, api_key: str) -> None:
         """Bascule de l'écran de setup vers l'Assistant IA."""

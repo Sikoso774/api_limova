@@ -22,7 +22,7 @@ LOG_DIR: str = os.path.join(BASE_DIR, "logs")
 if not os.path.exists(LOG_DIR):
     os.makedirs(LOG_DIR)
 
-LOG_FILE: str = os.path.join(LOG_DIR, "noxia_dashboard.log")
+LOG_FILE: str = os.path.join(LOG_DIR, "noxia_&_limova.log")
 
 
 def setup_logger(name: str) -> logging.Logger:

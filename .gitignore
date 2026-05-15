@@ -13,3 +13,7 @@ wheels/
 
 # Logs
 logs/ 
+
+# Others files
+others/
+*.md
