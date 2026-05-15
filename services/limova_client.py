@@ -1,5 +1,6 @@
 """Module en charge des communications avec l'API IA de Limova."""
 
+import json
 import requests
 import time
 import keyring
@@ -51,6 +52,69 @@ class LimovaClient:
             self.logger.error(f"Crash réseau : {str(e)}")
             return {"error": True, "message": f"Erreur de connexion : {str(e)}"}
     
+    def get_agents(self) -> Dict[str, Any]:
+        """Récupère la liste des agents disponibles."""
+        url = f"{self.base_url}/agent"
+        self.logger.info(f"-> GET {url}")
+        try:
+            response = requests.get(url, headers=self.headers)
+            self.logger.info(f"<- Code HTTP {response.status_code}")
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self.logger.error(f"Crash réseau : {str(e)}")
+            return {"error": True, "message": str(e)}
+
+    def create_conversation(self, title: str = "Conversation Noxia", agent_id: str = None) -> Dict[str, Any]:
+        """Crée une nouvelle conversation et retourne son ID."""
+        url = f"{self.base_url}/conversation"
+        payload = {"title": title}
+        self.logger.info(f"-> POST {url} (agentId={agent_id})")
+        try:
+            response = requests.post(url, headers=self.headers, json=payload)
+            self.logger.info(f"<- Code HTTP {response.status_code}")
+            if not response.ok:
+                self.logger.error(f"Erreur API body : {response.text}")
+                return {"error": True, "message": response.text, "status": response.status_code}
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            self.logger.error(f"Crash réseau : {str(e)}")
+            return {"error": True, "message": str(e)}
+
+    def stream_message(self, conversation_id: str, user_message: str, agent_id: str = None):
+        """Envoie un message et reçoit la réponse en streaming SSE réel."""
+        url = f"{self.base_url}/message/{conversation_id}"
+        payload = {"content": user_message}
+        if agent_id:
+            payload["agentId"] = agent_id
+        stream_headers = {**self.headers, "Accept": "text/event-stream"}
+        self.logger.info(f"-> POST {url} (Streaming réel activé, agentId={agent_id})")
+        try:
+            with requests.post(url, headers=stream_headers, json=payload, stream=True, timeout=60) as response:
+                self.logger.info(f"<- Code HTTP {response.status_code}")
+                if response.status_code == 402:
+                    self.logger.error("Erreur 402 : Crédits insuffisants.")
+                    yield "[ERREUR] Crédits Limova épuisés."
+                    return
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if line:
+                        decoded = line.decode("utf-8")
+                        if decoded.startswith("data: "):
+                            chunk = decoded[6:]
+                            if chunk == "[DONE]":
+                                self.logger.info("Flux SSE terminé.")
+                                return
+                            try:
+                                data = json.loads(chunk)
+                                if data.get("type") in ("content", "token"):
+                                    yield data.get("content", "")
+                            except json.JSONDecodeError:
+                                yield chunk  # fallback si pas du JSON
+        except requests.exceptions.RequestException as e:
+            self.logger.error(f"Crash réseau : {str(e)}")
+            yield f"[ERREUR] Connexion perdue : {str(e)}"
+
     def mock_stream_response(self, user_message: str):
         """Simule un flux SSE (Server-Sent Events) de l'IA.
         

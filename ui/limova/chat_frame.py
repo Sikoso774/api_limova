@@ -31,7 +31,9 @@ class ChatFrame(ctk.CTkFrame):
         super().__init__(parent, fg_color=COLORS["bg"])
         
         # Initialisation du client Limova
-        self.client = LimovaClient(use_test_key=True)
+        self.client = LimovaClient(use_test_key=False)
+        self.conversation_id = None
+        self.agent_id = None
         
         # 1. Zone d'affichage des messages
         self.chat_display = ctk.CTkTextbox(
@@ -68,7 +70,8 @@ class ChatFrame(ctk.CTkFrame):
             hover_color=COLORS["primary_hover"],
             command=self.send_message,
             width=100,
-            height=40
+            height=40,
+            state="normal"
         )
         self.send_button.pack(side="right")
 
@@ -136,21 +139,40 @@ class ChatFrame(ctk.CTkFrame):
         self.chat_display.insert("end", "\nLIMOVA: ", "bold")
         self.chat_display.configure(state="disabled")
         
-        # 3. Lancer la récupération des mots dans un Thread séparé !
-        # 'daemon=True' signifie que le thread se coupe tout seul si on ferme l'application
+        # 3. Bloquer le bouton pendant la réponse
+        self.send_button.configure(state="disabled")
+
+        # 4. Lancer la récupération des mots dans un Thread séparé !
         threading.Thread(target=self._handle_stream, args=(user_text,), daemon=True).start()
 
     def _handle_stream(self, text: str):
         """Cette fonction tourne en arrière-plan sans bloquer l'UI."""
         try:
-            # On écoute notre faux flux mot par mot (le fameux 'yield')
-            for word in self.client.mock_stream_response(text):
-                # On demande poliment à l'interface principale d'ajouter le mot
-                self.after(0, self._insert_word, word)
-                
-            # Quand c'est fini, on passe à la ligne
+            # Récupérer l'agent si pas encore fait
+            if not self.agent_id:
+                agents_data = self.client.get_agents()
+                if agents_data.get("error"):
+                    self.after(0, self.append_message, "SYSTÈME", f"⚠️ {agents_data['message']}")
+                    self.after(0, self._finish_stream)
+                    return
+                agents = agents_data if isinstance(agents_data, list) else agents_data.get("data", [])
+                if agents:
+                    self.agent_id = agents[0].get("id")
+
+            # Créer la conversation si c'est la première fois
+            if not self.conversation_id:
+                data = self.client.create_conversation()
+                if data.get("error"):
+                    self.after(0, self.append_message, "SYSTÈME", f"⚠️ {data['message']}")
+                    self.after(0, self._finish_stream)
+                    return
+                self.conversation_id = data.get("id") or data.get("data", {}).get("id")
+
+            for chunk in self.client.stream_message(self.conversation_id, text, agent_id=self.agent_id):
+                self.after(0, self._insert_word, chunk)
+
             self.after(0, self._finish_stream)
-            
+
         except Exception as e:
             self.logger.error(f"Erreur de flux : {e}")
 
@@ -166,4 +188,5 @@ class ChatFrame(ctk.CTkFrame):
         self.chat_display.configure(state="normal")
         self.chat_display.insert("end", "\n")
         self.chat_display.configure(state="disabled")
+        self.send_button.configure(state="normal")
         self.logger.info("[Flux SSE terminé avec succès]")
