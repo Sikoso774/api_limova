@@ -81,8 +81,11 @@ class LimovaClient:
             self.logger.error(f"Crash réseau : {str(e)}")
             return {"error": True, "message": str(e)}
 
-    def stream_message(self, conversation_id: str, user_message: str, agent_id: str = None):
-        """Envoie un message et reçoit la réponse en streaming SSE réel."""
+    def stream_message(self, conversation_id: str, user_message: str, agent_id: str = None, on_title=None):
+        """Envoie un message et reçoit la réponse en streaming SSE réel.
+
+        on_title: callback(str) appelé depuis le thread de streaming quand le titre est disponible.
+        """
         url = f"{self.base_url}/message/{conversation_id}"
         payload = {"content": user_message}
         if agent_id:
@@ -109,11 +112,30 @@ class LimovaClient:
                                 data = json.loads(chunk)
                                 if data.get("type") in ("content", "token"):
                                     yield data.get("content", "")
+                                elif data.get("type") == "title_update" and on_title:
+                                    title = data.get("metadata", {}).get("title", "")
+                                    if title:
+                                        on_title(title)
                             except json.JSONDecodeError:
                                 yield chunk  # fallback si pas du JSON
         except requests.exceptions.RequestException as e:
             self.logger.error(f"Crash réseau : {str(e)}")
             yield f"[ERREUR] Connexion perdue : {str(e)}"
+
+    def delete_conversation(self, conversation_id: str) -> Dict[str, Any]:
+        """Supprime une conversation sur la plateforme Limova."""
+        url = f"{self.base_url}/conversation/{conversation_id}"
+        self.logger.info(f"-> DELETE {url}")
+        try:
+            response = requests.delete(url, headers=self.headers)
+            self.logger.info(f"<- Code HTTP {response.status_code}")
+            if not response.ok:
+                self.logger.error(f"Erreur API body : {response.text}")
+                return {"error": True, "message": response.text, "status": response.status_code}
+            return {"success": True}
+        except requests.exceptions.RequestException as e:
+            self.logger.error(f"Crash réseau : {str(e)}")
+            return {"error": True, "message": str(e)}
 
     def mock_stream_response(self, user_message: str):
         """Simule un flux SSE (Server-Sent Events) de l'IA.
